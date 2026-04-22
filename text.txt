@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Call / Put / Wait</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d0d18;
+    font-family: 'Courier New', monospace;
+    color: #fff;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 20px;
+  }
+  .wrap { width: 100%; max-width: 420px; }
+  .header { text-align: center; margin-bottom: 28px; }
+  .header .sub { font-size: 11px; letter-spacing: 4px; color: #00e676; margin-bottom: 8px; }
+  .header h1 { font-size: 30px; font-weight: 900; color: #fff; letter-spacing: -1px; }
+  .label { font-size: 11px; color: #888; letter-spacing: 3px; margin-bottom: 8px; display: block; }
+  input[type=text] {
+    width: 100%; background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
+    color: #fff; font-size: 20px; font-family: 'Courier New', monospace;
+    padding: 13px 16px; outline: none; letter-spacing: 4px;
+    margin-bottom: 14px;
+  }
+  button#run {
+    width: 100%; padding: 15px; border-radius: 8px; font-size: 13px;
+    letter-spacing: 4px; font-family: 'Courier New', monospace; font-weight: 700;
+    cursor: pointer; background: rgba(0,230,118,0.1);
+    border: 1px solid rgba(0,230,118,0.35); color: #00e676; margin-bottom: 20px;
+  }
+  button#run:disabled { opacity: 0.35; cursor: not-allowed; }
+  .error {
+    padding: 14px 18px; background: rgba(255,68,102,0.07);
+    border: 1px solid rgba(255,68,102,0.25); border-radius: 10px;
+    color: #ff4466; font-size: 12px; margin-bottom: 16px; line-height: 1.7;
+  }
+  .card { border-radius: 12px; overflow: hidden; margin-bottom: 20px; }
+  .card-top { padding: 22px 24px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .ticker-price { font-size: 10px; color: #555; letter-spacing: 3px; margin-bottom: 6px; }
+  .signal-text { font-size: 54px; font-weight: 900; letter-spacing: -2px; line-height: 1; margin-bottom: 14px; }
+  .reason { font-size: 13px; color: #bbb; line-height: 1.8; }
+  .card-mid { padding: 14px 24px; border-bottom: 1px solid rgba(255,255,255,0.07); display: flex; justify-content: space-between; align-items: center; }
+  .trend-label { font-size: 9px; color: #555; letter-spacing: 3px; margin-bottom: 4px; }
+  .trend-val { font-size: 20px; font-weight: 700; }
+  .macd-label { font-size: 9px; color: #555; letter-spacing: 2px; margin-bottom: 4px; text-align: right; }
+  .macd-val { font-size: 13px; color: #888; text-align: right; }
+  .card-bot { padding: 14px 24px; }
+  .srsi-label { font-size: 9px; color: #555; letter-spacing: 3px; margin-bottom: 12px; }
+  .gauge { margin-bottom: 10px; }
+  .gauge-row { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; margin-bottom: 5px; }
+  .gauge-track { height: 6px; background: rgba(255,255,255,0.07); border-radius: 3px; position: relative; }
+  .gauge-os { position: absolute; left: 0; width: 20%; height: 100%; background: rgba(0,230,118,0.12); border-radius: 3px 0 0 3px; }
+  .gauge-ob { position: absolute; right: 0; width: 20%; height: 100%; background: rgba(255,68,102,0.12); border-radius: 0 3px 3px 0; }
+  .gauge-dot { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; transition: left 0.4s; }
+  .gauge-zones { display: flex; justify-content: space-between; font-size: 9px; margin-top: 4px; }
+  .disclaimer { font-size: 10px; color: #444; text-align: center; line-height: 1.6; margin-top: 20px; }
+  .loading { text-align: center; padding: 20px; color: #00e676; font-size: 11px; letter-spacing: 3px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { display: inline-block; animation: spin 1s linear infinite; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="sub">15M MACD TREND · STOCH RSI SIGNAL</div>
+    <h1>CALL / PUT / WAIT</h1>
+  </div>
+
+<span class="label">TICKER</span>
+<input type="text" id="ticker" placeholder="SPY, AAPL, TSLA..." maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" />
+<button id="run" onclick="analyze()">ANALYZE →</button>
+
+  <div id="error" class="error" style="display:none"></div>
+  <div id="loading" class="loading" style="display:none"><span class="spinner">⟳</span> ANALYZING...</div>
+  <div id="result" style="display:none"></div>
+
+  <div class="disclaimer">⚠️ Not financial advice. Options trading involves substantial risk of loss.</div>
+</div>
+
+<script>
+const KEY = "d7k1re1r01qnk4od9fu0d7k1re1r01qnk4od9fug";
+
+document.getElementById("ticker").addEventListener("keydown", e => {
+  e.target.value = e.target.value.toUpperCase();
+  if (e.key === "Enter") analyze();
+});
+document.getElementById("ticker").addEventListener("input", e => {
+  e.target.value = e.target.value.toUpperCase();
+});
+
+function calcEMA(arr, period) {
+  if (arr.length < period) return [];
+  const k = 2 / (period + 1);
+  const ema = [arr.slice(0, period).reduce((a, b) => a + b, 0) / period];
+  for (let i = period; i < arr.length; i++)
+    ema.push(arr[i] * k + ema[ema.length - 1] * (1 - k));
+  return ema;
+}
+
+function calcMACD(closes) {
+  const ema12 = calcEMA(closes, 12);
+  const ema26 = calcEMA(closes, 26);
+  if (!ema12.length || !ema26.length) return null;
+  const diff = ema26.length - ema12.length;
+  const macdLine = ema12.slice(diff).map((v, i) => v - ema26[i]);
+  const signal = calcEMA(macdLine, 9);
+  if (!signal.length) return null;
+  return {
+    macd: macdLine[macdLine.length - 1],
+    signal: signal[signal.length - 1],
+  };
+}
+
+function calcRSI(closes, period = 14) {
+  if (closes.length < period + 1) return [];
+  let ag = 0, al = 0;
+  for (let i = 1; i <= period; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d >= 0) ag += d; else al -= d;
+  }
+  ag /= period; al /= period;
+  const rsi = [al === 0 ? 100 : 100 - 100 / (1 + ag / al)];
+  for (let i = period + 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    ag = (ag * (period - 1) + Math.max(d, 0)) / period;
+    al = (al * (period - 1) + Math.max(-d, 0)) / period;
+    rsi.push(al === 0 ? 100 : 100 - 100 / (1 + ag / al));
+  }
+  return rsi;
+}
+
+function calcStochRSI(closes) {
+  const rsi = calcRSI(closes, 14);
+  if (rsi.length < 14) return null;
+  const rawK = [];
+  for (let i = 13; i < rsi.length; i++) {
+    const slice = rsi.slice(i - 13, i + 1);
+    const lo = Math.min(...slice), hi = Math.max(...slice);
+    rawK.push(hi === lo ? 50 : ((rsi[i] - lo) / (hi - lo)) * 100);
+  }
+  const sma = (arr, n) => {
+    const out = [];
+    for (let i = n - 1; i < arr.length; i++)
+      out.push(arr.slice(i - n + 1, i + 1).reduce((a, b) => a + b) / n);
+    return out;
+  };
+  const K = sma(rawK, 3);
+  const D = sma(K, 3);
+  if (!K.length || !D.length) return null;
+  return {
+    k: K[K.length - 1], d: D[D.length - 1],
+    kPrev: K[K.length - 2] ?? null, dPrev: D[D.length - 2] ?? null,
+  };
+}
+
+function getTrend(macd) {
+  if (!macd) return "SIDEWAYS";
+  if (macd.macd > macd.signal) return "UPTREND";
+  if (macd.macd < macd.signal) return "DOWNTREND";
+  return "SIDEWAYS";
+}
+
+function getSignal(stoch, trend) {
+  if (!stoch) return { signal: "WAIT", reason: "Not enough data." };
+  const { k, d, kPrev, dPrev } = stoch;
+  const kf = k.toFixed(1), df = d.toFixed(1);
+  const oversold = k <= 20 && d <= 20;
+  const overbought = k >= 80 && d >= 80;
+  const bullishCross = kPrev !== null && dPrev !== null && kPrev <= dPrev && k > d;
+  const bearishCross = kPrev !== null && dPrev !== null && kPrev >= dPrev && k < d;
+
+  if (oversold || (k < 25 && bullishCross)) {
+    if (trend === "DOWNTREND")
+      return { signal: "WAIT", reason: `Stoch RSI is oversold (K:${kf} D:${df}) but MACD shows a downtrend. Wait for trend to shift before buying a call.` };
+    return { signal: "CALL", reason: `Stoch RSI bottoming out in oversold territory (K:${kf} D:${df})${bullishCross ? " with a bullish K/D crossover" : ""}. MACD is ${trend.toLowerCase()}. Buy a call.` };
+  }
+  if (overbought || (k > 75 && bearishCross)) {
+    if (trend === "UPTREND")
+      return { signal: "WAIT", reason: `Stoch RSI is overbought (K:${kf} D:${df}) but MACD shows an uptrend. Wait for trend to confirm weakness.` };
+    return { signal: "PUT", reason: `Stoch RSI topping out in overbought territory (K:${kf} D:${df})${bearishCross ? " with a bearish K/D crossover" : ""}. MACD is ${trend.toLowerCase()}. Buy a put.` };
+  }
+  const dir = k < 50 ? "heading toward oversold" : "heading toward overbought";
+  return { signal: "WAIT", reason: `Stoch RSI K:${kf} D:${df} is not at an extreme yet (${dir}). Wait for K and D to go below 20 or above 80.` };
+}
+
+function gaugeColor(v) {
+  return v <= 20 ? "#00e676" : v >= 80 ? "#ff4466" : "#aaa";
+}
+
+function renderGauge(label, value) {
+  const pct = Math.min(Math.max(value, 0), 100);
+  const col = gaugeColor(pct);
+  return `
+    <div class="gauge">
+      <div class="gauge-row">
+        <span>Stoch RSI ${label}</span>
+        <span style="color:${col};font-weight:700">${value.toFixed(1)}</span>
+      </div>
+      <div class="gauge-track">
+        <div class="gauge-os"></div>
+        <div class="gauge-ob"></div>
+        <div class="gauge-dot" style="left:${pct}%;background:${col};box-shadow:0 0 8px ${col}"></div>
+      </div>
+    </div>`;
+}
+
+async function analyze() {
+  const symbol = document.getElementById("ticker").value.trim().toUpperCase();
+  if (!symbol) return;
+
+  document.getElementById("error").style.display = "none";
+  document.getElementById("result").style.display = "none";
+  document.getElementById("loading").style.display = "block";
+  document.getElementById("run").disabled = true;
+
+  try {
+    const to = Math.floor(Date.now() / 1000);
+    const from = to - 60 * 60 * 24 * 10;
+    const url = `https://finnhub.io/api/v1/stock/candle?symbol=${symbol}&resolution=15&from=${from}&to=${to}&token=${KEY}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+    const data = await res.json();
+    if (data.s === "no_data") throw new Error(`No data for "${symbol}" — check the ticker symbol`);
+    if (data.s !== "ok") throw new Error(`Data error: ${data.s}`);
+    if (!data.c || data.c.length < 50) throw new Error(`Only ${data.c?.length ?? 0} candles — need at least 50. Market may be closed.`);
+
+    const closes = data.c;
+    const macd = calcMACD(closes);
+    const stoch = calcStochRSI(closes);
+    const trend = getTrend(macd);
+    const { signal, reason } = getSignal(stoch, trend);
+    const price = closes[closes.length - 1].toFixed(2);
+
+    const sc = signal === "CALL" ? "#00e676" : signal === "PUT" ? "#ff4466" : "#ffb300";
+    const tc = trend === "UPTREND" ? "#00e676" : trend === "DOWNTREND" ? "#ff4466" : "#ffb300";
+
+    document.getElementById("result").innerHTML = `
+      <div class="card" style="border:1px solid ${sc}33;background:${sc}09">
+        <div class="card-top">
+          <div class="ticker-price">${symbol} · $${price} · ${closes.length} x 15m candles</div>
+          <div class="signal-text" style="color:${sc};text-shadow:0 0 30px ${sc}44">${signal}</div>
+          <div class="reason">${reason}</div>
+        </div>
+        <div class="card-mid">
+          <div>
+            <div class="trend-label">15M MACD TREND</div>
+            <div class="trend-val" style="color:${tc}">${trend}</div>
+          </div>
+          <div>
+            <div class="macd-label">MACD / SIGNAL LINE</div>
+            <div class="macd-val">
+              <span style="color:${macd && macd.macd > 0 ? '#00e676' : '#ff4466'}">${macd ? macd.macd.toFixed(3) : 'N/A'}</span>
+              <span style="color:#444"> / </span>
+              <span>${macd ? macd.signal.toFixed(3) : 'N/A'}</span>
+            </div>
+          </div>
+        </div>
+        ${stoch ? `
+        <div class="card-bot">
+          <div class="srsi-label">STOCH RSI (14,14,3,3)</div>
+          ${renderGauge("K", stoch.k)}
+          ${renderGauge("D", stoch.d)}
+          <div class="gauge-zones">
+            <span style="color:rgba(0,230,118,0.45)">OVERSOLD ≤ 20</span>
+            <span style="color:rgba(255,68,102,0.45)">≥ 80 OVERBOUGHT</span>
+          </div>
+        </div>` : ''}
+      </div>`;
+
+    document.getElementById("result").style.display = "block";
+  } catch (e) {
+    document.getElementById("error").textContent = e.message;
+    document.getElementById("error").style.display = "block";
+  } finally {
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("run").disabled = false;
+  }
+}
+</script>
+
+</body>
+</html>
